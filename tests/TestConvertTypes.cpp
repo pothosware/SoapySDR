@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: BSL-1.0
 
 #include <SoapySDR/Types.hpp>
+#include <cstdint>
 #include <cstdlib>
 #include <cstdio>
 #include <iostream>
+#include <stdexcept>
 
 #define check_equal(x, y) \
     printf("  Check %s == %s ... ", #x, #y); \
@@ -15,6 +17,16 @@
         return EXIT_FAILURE; \
     } \
     else printf("PASS\n")
+
+#define check_throws(expr, ExceptionType) \
+    printf("  Check %s throws %s ... ", #expr, #ExceptionType); \
+    try \
+    { \
+        (void)(expr); \
+        printf("FAIL: no exception\n"); \
+        return EXIT_FAILURE; \
+    } \
+    catch (const ExceptionType &) { printf("PASS\n"); }
 
 int main(void)
 {
@@ -48,6 +60,14 @@ int main(void)
     check_equal(SoapySDR::StringToSetting<int>("1"), 1);
     check_equal(SoapySDR::StringToSetting<unsigned long long>("100000000000000"), 100000000000000ull);
     check_equal(SoapySDR::StringToSetting<long long>("-100000000000000"), -100000000000000ll);
+    check_equal(SoapySDR::StringToSetting<uint8_t>("255"), 255);
+    check_equal(SoapySDR::StringToSetting<int8_t>("-128"), -128);
+    check_equal(SoapySDR::StringToSetting<uint32_t>("-0"), 0u);
+    check_throws(SoapySDR::StringToSetting<uint32_t>("-1"), std::out_of_range);
+    check_throws(SoapySDR::StringToSetting<unsigned long long>(" -5"), std::out_of_range);
+    check_throws(SoapySDR::StringToSetting<uint8_t>("256"), std::out_of_range);
+    check_throws(SoapySDR::StringToSetting<int8_t>("300"), std::out_of_range);
+    check_throws(SoapySDR::StringToSetting<int16_t>("-32769"), std::out_of_range);
 
     printf("Check string types:\n");
     check_equal(SoapySDR::SettingToString(""), "");
