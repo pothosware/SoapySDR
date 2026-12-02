@@ -387,7 +387,7 @@ bool SoapySDRDevice_hasIQBalanceMode(const SoapySDRDevice *device, const int dir
 int SoapySDRDevice_setIQBalanceMode(SoapySDRDevice *device, const int direction, const size_t channel, const bool automatic)
 {
     __SOAPY_SDR_C_TRY
-    device->setIQBalance(direction, channel, automatic);
+    device->setIQBalanceMode(direction, channel, automatic);
     __SOAPY_SDR_C_CATCH
 }
 
