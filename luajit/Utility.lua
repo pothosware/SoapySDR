@@ -323,7 +323,7 @@ function Utility.processRawRangeList(ranges, lengthPtr)
         ret[i+1] = Utility.rangeToTable(ranges[i])
     end
 
-    lib.SoapySDR_free(buffer)
+    lib.SoapySDR_free(ranges)
 
     return ret
 end
