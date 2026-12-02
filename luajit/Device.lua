@@ -13,15 +13,35 @@ local Utility = require("SoapySDR.Utility")
 -- Device-specific utility
 --
 
--- Note: lengthPtr is only needed for lists
-local function processDeviceOutput(ret, lengthPtr)
-    -- See if an exception was caught in the last function call.
+-- See if an exception was caught in the last function call.
+local function checkLastError()
     local lastError = ffi.string(lib.SoapySDRDevice_lastError())
     if #lastError > 0 then
         error(lastError)
     end
+end
 
+-- Note: lengthPtr is only needed for lists
+local function processDeviceOutput(ret, lengthPtr)
+    checkLastError()
     return Utility.processOutput(ret, lengthPtr)
+end
+
+-- Streams are keyed by address, since a stream passed back to closeStream
+-- may be a different cdata object for the same pointer.
+local function streamKey(stream)
+    return tonumber(ffi.cast("uintptr_t", stream))
+end
+
+-- Open streams must be closed before the device is unmade, and finalizers run
+-- in no particular order, so the device's finalizer closes any still open.
+local function makeDeviceFinalizer(openStreams)
+    return function(handle)
+        for _, stream in pairs(openStreams) do
+            lib.SoapySDRDevice_closeStream(handle, stream)
+        end
+        lib.SoapySDRDevice_unmake(handle)
+    end
 end
 
 local function processDeviceSetting(settingRet, settingName, allSettingInfo)
@@ -93,20 +113,19 @@ function Device.new(args)
     local dev = nil
     local argsType = tostring(type(args))
     if argsType == "string" then
-        dev = ffi.gc(
-            lib.SoapySDRDevice_makeStrArgs(args),
-            lib.SoapySDRDevice_unmake)
+        dev = lib.SoapySDRDevice_makeStrArgs(args)
     else
-        dev = ffi.gc(
-            lib.SoapySDRDevice_make(Utility.toKwargs(args)),
-            lib.SoapySDRDevice_unmake)
+        dev = lib.SoapySDRDevice_make(Utility.toKwargs(args))
     end
 
     if dev == nil then
         error("Invalid device args")
     end
 
-    return setmetatable({__deviceHandle = dev}, Device_mt)
+    local openStreams = {}
+    dev = ffi.gc(dev, makeDeviceFinalizer(openStreams))
+
+    return setmetatable({__deviceHandle = dev, __openStreams = openStreams}, Device_mt)
 end
 
 --
@@ -308,6 +327,7 @@ function Device:setupStream(direction, format, channels, args)
         Utility.luaArrayToFFIArray(channels, "size_t"),
         #channels,
         Utility.toKwargs(args)))
+    if ret ~= nil then self.__openStreams[streamKey(ret)] = ret end
 
     return ret
 end
@@ -318,6 +338,7 @@ end
 --
 -- @param stream stream handle returned by @{Device:setupStream}
 function Device:closeStream(stream)
+    self.__openStreams[streamKey(stream)] = nil
     return processDeviceOutput(lib.SoapySDRDevice_closeStream(
         self.__deviceHandle,
         stream))
@@ -1776,6 +1797,8 @@ function Device:readI2C(addr, numBytes)
         self.__deviceHandle,
         addr,
         lengthPtr)
+    checkLastError()
+    if nativeBuffer == nil then return "" end
     local ret = ffi.string(nativeBuffer, lengthPtr[0])
     lib.SoapySDR_free(nativeBuffer)
 
@@ -1823,10 +1846,10 @@ end
 -- @tparam string data an array of bytes to write out, represented as a string
 -- @see Device:listUARTs
 function Device:writeUART(which, data)
-    return lib.SoapySDRDevice_writeUART(
+    return processDeviceOutput(lib.SoapySDRDevice_writeUART(
         self.__deviceHandle,
         Utility.toString(which),
-        data)
+        data))
 end
 
 ---
