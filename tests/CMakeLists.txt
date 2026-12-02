@@ -27,3 +27,9 @@ add_test(TestKwargsMarkup TestKwargsMarkup)
 add_executable(TestConvertTypes TestConvertTypes.cpp)
 target_link_libraries(TestConvertTypes SoapySDR)
 add_test(TestConvertTypes TestConvertTypes)
+
+if (TARGET SoapySDRUtil)
+    add_test(NAME SoapySDRUtil_InvalidRate COMMAND SoapySDRUtil --rate=abc)
+    set_tests_properties(SoapySDRUtil_InvalidRate PROPERTIES
+        PASS_REGULAR_EXPRESSION "--rate must be a positive number")
+endif()

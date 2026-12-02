@@ -7,6 +7,7 @@
 #include <SoapySDR/Device.hpp>
 #include <SoapySDR/ConverterRegistry.hpp>
 #include <algorithm> //sort, min, max
+#include <cmath>
 #include <cstdlib>
 #include <cstddef>
 #include <iostream>
@@ -254,6 +255,15 @@ static int watchDevice(const std::string &argStr)
 /***********************************************************************
  * Check the registry for a specific driver
  **********************************************************************/
+static bool parseSampleRate(const char *str, double &rate)
+{
+    char *end = nullptr;
+    const double value = std::strtod(str, &end);
+    if (end == str || *end != '\0' || !std::isfinite(value) || value <= 0.0) return false;
+    rate = value;
+    return true;
+}
+
 static int checkDriver(const std::string &driverName)
 {
     std::cout << "Loading modules... " << std::flush;
@@ -359,7 +369,11 @@ int main(int argc, char *argv[])
             if (optarg != nullptr) argStr = optarg;
             break;
         case 'r':
-            if (optarg != nullptr) sampleRate = std::stod(optarg);
+            if (optarg != nullptr && !parseSampleRate(optarg, sampleRate))
+            {
+                std::cerr << "Error: --rate must be a positive number of samples per second, not \"" << optarg << "\"" << std::endl;
+                return EXIT_FAILURE;
+            }
             break;
         case 't':
             if (optarg != nullptr) formatStr = optarg;
