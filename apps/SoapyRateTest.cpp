@@ -12,13 +12,14 @@
 #include <chrono>
 #include <cstdio>
 
-static sig_atomic_t loopDone = false;
+static volatile sig_atomic_t loopDone = false;
 static void sigIntHandler(const int)
 {
     loopDone = true;
 }
 
-void runRateTestStreamLoop(
+//returns EXIT_SUCCESS when stopped by the user, EXIT_FAILURE on a stream error
+static int runRateTestStreamLoop(
     SoapySDR::Device *device,
     SoapySDR::Stream *stream,
     const int direction,
@@ -44,6 +45,7 @@ void runRateTestStreamLoop(
     std::cout << "Starting stream loop, press Ctrl+C to exit..." << std::endl;
     device->activateStream(stream);
     signal(SIGINT, sigIntHandler);
+    int status(EXIT_SUCCESS);
     while (!loopDone)
     {
         int ret(0);
@@ -73,6 +75,7 @@ void runRateTestStreamLoop(
         if (ret < 0)
         {
             std::cerr << "Unexpected stream error " << SoapySDR::errToStr(ret) << std::endl;
+            status = EXIT_FAILURE;
             break;
         }
         totalSamples += ret;
@@ -112,6 +115,7 @@ void runRateTestStreamLoop(
 
     }
     device->deactivateStream(stream);
+    return status;
 }
 
 int SoapySDRRateTest(
@@ -122,6 +126,8 @@ int SoapySDRRateTest(
     const std::string &directionStr)
 {
     SoapySDR::Device *device(nullptr);
+    SoapySDR::Stream *stream(nullptr);
+    int status(EXIT_FAILURE);
 
     try
     {
@@ -151,24 +157,31 @@ int SoapySDRRateTest(
         double fullScale(0.0);
         const auto format = formatStr.empty() ? device->getNativeStreamFormat(direction, channels.front(), fullScale) : formatStr;
         const size_t elemSize = SoapySDR::formatToSize(format);
-        auto stream = device->setupStream(direction, format, channels);
+        stream = device->setupStream(direction, format, channels);
 
         //run the rate test one setup is complete
         std::cout << "Stream format: " << format << std::endl;
         std::cout << "Num channels: " << channels.size() << std::endl;
         std::cout << "Element size: " << elemSize << " bytes" << std::endl;
         std::cout << "Begin " << directionStr << " rate test at " << (sampleRate/1e6) << " Msps" << std::endl;
-        runRateTestStreamLoop(device, stream, direction, channels.size(), elemSize);
-
-        //cleanup stream and device
-        device->closeStream(stream);
-        SoapySDR::Device::unmake(device);
+        status = runRateTestStreamLoop(device, stream, direction, channels.size(), elemSize);
     }
     catch (const std::exception &ex)
     {
         std::cerr << "Error in rate test: " << ex.what() << std::endl;
-        SoapySDR::Device::unmake(device);
-        return EXIT_FAILURE;
+        status = EXIT_FAILURE;
     }
-    return EXIT_FAILURE;
+
+    //cleanup stream and device
+    try
+    {
+        if (stream != nullptr) device->closeStream(stream);
+        SoapySDR::Device::unmake(device);
+    }
+    catch (const std::exception &ex)
+    {
+        std::cerr << "Error closing rate test device: " << ex.what() << std::endl;
+        status = EXIT_FAILURE;
+    }
+    return status;
 }
