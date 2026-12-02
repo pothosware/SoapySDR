@@ -18,6 +18,7 @@ static inline long long int llround(const double x)
 long long SoapySDR_ticksToTimeNs(const long long ticks, const double rate)
 {
     const long long ratell = (long long)(rate);
+    if (ratell == 0) return llround((ticks*1e9)/rate);
     const long long full = (long long)(ticks/ratell);
     const long long err = ticks - (full*ratell);
     const double part = full*(rate - ratell);
