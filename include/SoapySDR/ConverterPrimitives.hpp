@@ -10,6 +10,7 @@
 
 #pragma once
 #include <stdint.h>
+#include <limits>
 
 namespace SoapySDR
 {
@@ -28,24 +29,51 @@ const uint8_t   S8_FULL_SCALE =  uint8_t(1<<7);
  * \return the converted value
  */
 
+// saturating conversion: scaled floating point -> integer
+
+/*!
+ * Convert a scaled floating point value to an integer type.
+ * Values outside the integer type's range saturate at its limits
+ * instead of wrapping, so a full-scale input of +1.0 maps to the
+ * maximum value rather than overflowing to the minimum.
+ * NaN converts to 0. In-range values truncate toward zero.
+ * The selects below compile to branch-free min/max so loops vectorize.
+ * \tparam IntType the integer type to convert to
+ * \tparam FloatType float or double; must represent IntType's limits exactly
+ * \param from the value already scaled to the integer's range
+ * \return the converted value
+ */
+template <typename IntType, typename FloatType>
+inline IntType saturate(const FloatType from){
+  static_assert(std::numeric_limits<FloatType>::digits >= std::numeric_limits<IntType>::digits,
+    "FloatType cannot represent the limits of IntType exactly; use double");
+  // parenthesized to stay immune to min/max macros from windows.h
+  const FloatType lowest = FloatType((std::numeric_limits<IntType>::lowest)());
+  const FloatType highest = FloatType((std::numeric_limits<IntType>::max)());
+  FloatType x = (from == from) ? from : FloatType(0);
+  x = (x < lowest) ? lowest : x;
+  x = (x > highest) ? highest : x;
+  return IntType(x);
+}
+
 // type conversion: float <> signed integers
 
 inline int32_t F32toS32(float from){
-  return int32_t(from * S32_FULL_SCALE);
+  return saturate<int32_t>(double(from) * S32_FULL_SCALE);
 }
 inline float S32toF32(int32_t from){
   return float(from) / S32_FULL_SCALE;
 }
 
 inline int16_t F32toS16(float from){
-  return int16_t(from * S16_FULL_SCALE);
+  return saturate<int16_t>(from * float(S16_FULL_SCALE));
 }
 inline float S16toF32(int16_t from){
   return float(from) / S16_FULL_SCALE;
 }
 
 inline int8_t F32toS8(float from){
-  return int8_t(from * S8_FULL_SCALE);
+  return saturate<int8_t>(from * float(S8_FULL_SCALE));
 }
 inline float S8toF32(int8_t from){
   return float(from) / S8_FULL_SCALE;

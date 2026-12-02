@@ -27,3 +27,7 @@ add_test(TestKwargsMarkup TestKwargsMarkup)
 add_executable(TestConvertTypes TestConvertTypes.cpp)
 target_link_libraries(TestConvertTypes SoapySDR)
 add_test(TestConvertTypes TestConvertTypes)
+
+add_executable(TestConverterPrimitives TestConverterPrimitives.cpp)
+target_link_libraries(TestConverterPrimitives SoapySDR)
+add_test(TestConverterPrimitives TestConverterPrimitives)
