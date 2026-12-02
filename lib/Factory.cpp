@@ -167,12 +167,20 @@ SoapySDR::Device* SoapySDR::Device::make(const Kwargs &inputArgs)
     }
 
     //search for a cache entry or launch a future if not found
-    std::map<Kwargs, std::shared_future<Device *>> cache;
+    //concurrent callers for the same enumerated device share one factory call;
+    //without enumeration results there is no device identity, so each call makes its own
+    //the cache is protected by the factory mutex
+    static std::map<Kwargs, std::shared_future<Device *>> cache;
     std::shared_future<Device *> deviceFuture;
     for (const auto &it : makeFunctions)
     {
         if (!specifiedDriver && it.first == "null") continue; //skip null unless explicitly specified
         if (specifiedDriver && hybridArgs.at("driver") != it.first) continue; //filter for driver match
+        if (discoveredArgs.empty())
+        {
+            deviceFuture = std::async(std::launch::deferred, it.second, hybridArgs);
+            break;
+        }
         auto &cacheEntry = cache[discoveredArgs];
         if (!cacheEntry.valid()) cacheEntry = std::async(std::launch::deferred, it.second, hybridArgs);
         deviceFuture = cacheEntry;
