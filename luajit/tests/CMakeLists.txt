@@ -40,6 +40,7 @@ set(tests
     TestErrorCodes
     TestFormats
     TestLogger
+    TestStringLists
     TestTimeConversion)
 
 foreach(test ${tests})
