@@ -71,6 +71,28 @@ int main(void)
     checkArgsEq(SoapySDR::KwargsFromString(SoapySDR::KwargsToString(args1)), args1);
     checkArgsEq(SoapySDR::KwargsFromString(SoapySDR::KwargsToString(args2)), args2);
 
+    //quoted values may contain separators and keep their whitespace
+    SoapySDR::Kwargs args3;
+    args3["label"] = "Foo, Inc";
+    args3["serial"] = " 12=34 ";
+    args3["quote"] = "\"quoted\" \\ value";
+    checkArgsEq(SoapySDR::KwargsFromString("label=\"Foo, Inc\", serial=\" 12=34 \", quote=\"\\\"quoted\\\" \\\\ value\""), args3);
+    checkArgsEq(SoapySDR::KwargsFromString(SoapySDR::KwargsToString(args3)), args3);
+
+    //values that need no quotes are written as before
+    if (SoapySDR::KwargsToString(args1) != "Baz=123, Foo=Bar") return EXIT_FAILURE;
+
+    //an unterminated quote is kept as text
+    SoapySDR::Kwargs args4;
+    args4["a"] = "\"open";
+    args4["b"] = "1";
+    checkArgsEq(SoapySDR::KwargsFromString("a=\"open, b=1"), args4);
+
+    //bytes above 0x7F are not whitespace
+    SoapySDR::Kwargs args5;
+    args5["name"] = "caf\xc3\xa9";
+    checkArgsEq(SoapySDR::KwargsFromString("name = caf\xc3\xa9 "), args5);
+
     printf("DONE!\n");
     return EXIT_SUCCESS;
 }

@@ -41,12 +41,14 @@ typedef struct
 /*!
  * Convert a markup string to a key-value map.
  * The markup format is: "key0=value0, key1=value1"
+ * See SoapySDR::KwargsFromString for quoted values.
  */
 SOAPY_SDR_API SoapySDRKwargs SoapySDRKwargs_fromString(const char *markup);
 
 /*!
  * Convert a key-value map to a markup string.
  * The markup format is: "key0=value0, key1=value1"
+ * Values that would not parse back unchanged are double-quoted.
  */
 SOAPY_SDR_API char *SoapySDRKwargs_toString(const SoapySDRKwargs *args);
 

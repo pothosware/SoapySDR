@@ -28,12 +28,17 @@ typedef std::map<std::string, std::string> Kwargs;
 /*!
  * Convert a markup string to a key-value map.
  * The markup format is: "key0=value0, key1=value1"
+ * Keys and unquoted values are trimmed of surrounding whitespace.
+ * A value that starts with a double quote, such as key="a, b", extends to
+ * the closing quote and may contain commas; \\" and \\\\ escape a quote
+ * and a backslash inside it.
  */
 SOAPY_SDR_API Kwargs KwargsFromString(const std::string &markup);
 
 /*!
  * Convert a key-value map to a markup string.
  * The markup format is: "key0=value0, key1=value1"
+ * Values that would not parse back unchanged are double-quoted.
  */
 SOAPY_SDR_API std::string KwargsToString(const Kwargs &args);
 
