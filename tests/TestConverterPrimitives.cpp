@@ -64,6 +64,20 @@ static int checkRegisteredConverters(void)
     check_equal(cs16[0], INT16_MAX);
     check_equal(cs16[1], INT16_MIN);
 
+    printf("Check U16 to S8 converter keeps zero at zero when scaled:\n");
+    const uint16_t u16[3] = {32768, 65535, 0};
+    int8_t s8[3] = {1, 1, 1};
+    SoapySDR::ConverterRegistry::getFunction(SOAPY_SDR_U16, SOAPY_SDR_S8)(u16, s8, 3, 0.5);
+    check_equal(s8[0], 0);
+    check_equal(s8[1], 63);
+    check_equal(s8[2], -64);
+
+    printf("Check CU16 to CS8 converter keeps zero at zero when scaled:\n");
+    const uint16_t cu16[2] = {32768, 32768};
+    int8_t cs8[2] = {1, 1};
+    SoapySDR::ConverterRegistry::getFunction(SOAPY_SDR_CU16, SOAPY_SDR_CS8)(cu16, cs8, 1, 0.5);
+    check_equal(cs8[0], 0);
+    check_equal(cs8[1], 0);
     return EXIT_SUCCESS;
 }
 
