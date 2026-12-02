@@ -392,7 +392,7 @@ using System.Linq;"
 
     public override int GetHashCode() => HashCodeBuilder.Create()
         .AddValue(GetType())
-        .AddValue(swigCPtr);
+        .AddValue(swigCPtr.Handle);
 %}
 
 %nodefaultctor SoapySDR::Device;
