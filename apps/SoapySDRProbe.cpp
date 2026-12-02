@@ -36,7 +36,7 @@ std::string toString(const SoapySDR::RangeList &range, const double scale)
     {
         if (range.size() >= MAXRLEN && i >= MAXRLEN/2 && i < (range.size()-MAXRLEN/2))
         {
-            if (i == MAXRLEN) ss << ", ...";
+            if (i == MAXRLEN/2) ss << ", ...";
             continue;
         }
         if (!ss.str().empty()) ss << ", ";
