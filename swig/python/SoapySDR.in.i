@@ -321,6 +321,72 @@ atexit.register(_SoapySDR_setPythonLogHandler, None)
 // Rename one shadowed overloaded method
 %rename(make_listStrArgs) SoapySDR::Device::make(const std::vector<std::string> &);
 
+// Replaced by a Python unmake that also detaches the handle from its proxy.
+%ignore SoapySDR::Device::unmake;
+
+// A closed device's proxy holds a null pointer; refuse to call through it.
+%typemap(check) SoapySDR::Device *self, const SoapySDR::Device *self
+{
+    if ($1 == nullptr) SWIG_exception_fail(SWIG_ValueError, "SoapySDR.Device is closed");
+}
+
+%{
+#include <mutex>
+
+static std::mutex _SoapySDR_deviceHandleMutex;
+%}
+
+// Called with the GIL held (see %nothread) so that refcounts and proxies can be touched.
+%nothread _SoapySDR_unmakeDevices;
+%inline %{
+    // Detach each proxy's device pointer and unmake the devices.
+    // Proxies already detached are skipped, so a device is unmade at most once per proxy.
+    // Returns false, unmaking nothing, if any item is not a SoapySDR.Device.
+    bool _SoapySDR_unmakeDevices(PyObject *proxies)
+    {
+        PyObject *seq = PySequence_Fast(proxies, "expected a sequence of SoapySDR.Device");
+        if (seq == nullptr)
+        {
+            PyErr_Clear();
+            return false;
+        }
+
+        std::vector<SoapySDR::Device *> devices;
+        std::vector<SwigPyObject *> handles;
+        const Py_ssize_t size = PySequence_Fast_GET_SIZE(seq);
+        for (Py_ssize_t i = 0; i < size; i++)
+        {
+            PyObject *proxy = PySequence_Fast_GET_ITEM(seq, i);
+            void *ptr = nullptr;
+            SwigPyObject *handle = SWIG_Python_GetSwigThis(proxy);
+            if (handle == nullptr || !SWIG_IsOK(SWIG_ConvertPtr(proxy, &ptr, SWIGTYPE_p_SoapySDR__Device, 0)))
+            {
+                Py_DECREF(seq);
+                return false;
+            }
+            handles.push_back(handle);
+        }
+        Py_DECREF(seq);
+
+        {
+            std::lock_guard<std::mutex> lock(_SoapySDR_deviceHandleMutex);
+            for (auto *handle : handles)
+            {
+                if (handle->ptr != nullptr) devices.push_back(static_cast<SoapySDR::Device *>(handle->ptr));
+                handle->ptr = nullptr;
+            }
+        }
+
+        std::exception_ptr error;
+        Py_BEGIN_ALLOW_THREADS
+        try {SoapySDR::Device::unmake(devices);}
+        catch (...) {error = std::current_exception();}
+        Py_END_ALLOW_THREADS
+        if (error) std::rethrow_exception(error);
+        return true;
+    }
+%}
+
 // These are being replaced later.
 %ignore SoapySDR::Device::getNativeStreamFormat;
 %ignore SoapySDR::Device::readStream;
@@ -430,19 +496,28 @@ def extractBuffPointer(buff):
 
     %insert("python")
     %{
-        #manually unmake and flag for future calls and the deleter
+        @staticmethod
+        def unmake(device):
+            r"""
+            Unmake or release a device object handle, or a list/tuple of them.
+            The device object is closed afterwards; calling unmake or close again does nothing.
+            :type device: SoapySDR.Device or list/tuple of SoapySDR.Device
+            """
+            devices = device if isinstance(device, (list, tuple)) else (device,)
+            if not _SoapySDR_unmakeDevices(devices):
+                raise TypeError("expected SoapySDR.Device or a list/tuple of them")
+
         def close(self):
-            try: getattr(self, '__closed__')
-            except AttributeError: Device.unmake(self)
-            setattr(self, '__closed__', True)
+            r"""Release this device handle. Safe to call more than once."""
+            Device.unmake(self)
 
         def __del__(self): self.close()
 
         def __str__(self):
-            return "%s:%s"%(self.getDriverKey(), self.getHardwareKey())
+            try: return "%s:%s"%(self.getDriverKey(), self.getHardwareKey())
+            except ValueError: return "closed SoapySDR.Device"
 
-        def __repr__(self):
-            return "%s:%s"%(self.getDriverKey(), self.getHardwareKey())
+        def __repr__(self): return self.__str__()
 
         def getNativeStreamFormat(self, direction, chan):
             r"""
