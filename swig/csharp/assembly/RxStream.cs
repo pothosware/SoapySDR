@@ -70,7 +70,7 @@ namespace Pothosware.SoapySDR
                 var deviceOutput = _device.ReadStreamInternal(
                     _streamHandle,
                     memsAsSizes,
-                    (uint)memory[0].Length,
+                    ComplexElemCount(memory[0].Length),
                     timeoutUs);
 
                 result = deviceOutput.Second;
@@ -100,7 +100,7 @@ namespace Pothosware.SoapySDR
 
             fixed(T* data = &MemoryMarshal.GetReference(span))
             {
-                return Read((IntPtr)data, (uint)span.Length, timeoutUs, out result);
+                return Read((IntPtr)data, ComplexElemCount(span.Length), timeoutUs, out result);
             }
         }
 
