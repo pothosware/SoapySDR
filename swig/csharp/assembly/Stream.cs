@@ -233,7 +233,7 @@ namespace Pothosware.SoapySDR
                 throw new ArgumentNullException("mems");
             else if (intPtrs.Length != numChannels)
                 throw new ArgumentException(string.Format("Stream is configured for {0} channel(s). Cannot accept {1} buffer(s).", numChannels, intPtrs.Length));
-            else if (intPtrs.Any(x => x == null))
+            else if (intPtrs.Any(x => x == IntPtr.Zero))
                 throw new ArgumentNullException("intPtrs");
         }
 
