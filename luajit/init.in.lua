@@ -240,7 +240,7 @@ if SoapySDR.ABI_VERSION ~= SoapySDR.BUILDTIME_ABI_VERSION then
     error(string.format(
         "Failed ABI check. SoapySDR %s. LuaJIT API %s. Rebuild the module.",
         SoapySDR.ABI_VERSION,
-        BUILDTIME_ABI_VERSION))
+        SoapySDR.BUILDTIME_ABI_VERSION))
 end
 
 --
@@ -257,12 +257,7 @@ end
 -- @tfield number minimum minimum value
 -- @tfield number maximum maximum value
 -- @tfield number step step size between values
-SoapySDR.Range =
-{
-    minimum,
-    maximum,
-    step
-}
+SoapySDR.Range = {}
 
 ---
 -- Table schema for argument info.
@@ -279,17 +274,6 @@ SoapySDR.Range =
 -- @tfield SoapySDR.Range range the range of possible numeric values
 -- @tfield table options a list of valid option keys
 -- @tfield table optionNames a list of displayable option names (use options field if unspecified)
-SoapySDR.ArgInfo =
-{
-    key,
-    value,
-    name,
-    description,
-    units,
-    argType,
-    range,
-    options,
-    optionNames
-}
+SoapySDR.ArgInfo = {}
 
 return SoapySDR
