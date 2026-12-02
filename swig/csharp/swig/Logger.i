@@ -24,16 +24,17 @@
     class LogHandlerBase
     {
     public:
+        // The C# side creates a single instance that lives for the whole process,
+        // so the handler never has to be torn down while a driver thread may call it.
         LogHandlerBase()
         {
             GlobalHandle = this;
-            SoapySDR::registerLogHandler(&GlobalHandler);
         }
-        virtual ~LogHandlerBase()
+        virtual ~LogHandlerBase() = default;
+        // Route SoapySDR logging to the C# handler (true) or the default C handler (false).
+        static void Route(const bool toHandler)
         {
-            GlobalHandle = nullptr;
-            // Restore the default, C coded, log handler.
-            SoapySDR::registerLogHandler(nullptr);
+            SoapySDR::registerLogHandler(toHandler ? &GlobalHandler : nullptr);
         }
         virtual void Handle(const SoapySDR::CSharp::LogLevel, const char *) = 0;
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BSL-1.0
 
 using System;
+using System.Runtime.ExceptionServices;
 
 namespace Pothosware.SoapySDR
 {
@@ -20,7 +21,8 @@ namespace Pothosware.SoapySDR
         /// <param name="message">The message text.</param>
         public delegate void LoggerDelegate(LogLevel logLevel, string message);
 
-        private static LoggerDelegate Delegate = null;
+        // Read from driver threads.
+        private static volatile LoggerDelegate Delegate = null;
 
         private class CSharpLogHandler : LogHandlerBase
         {
@@ -28,7 +30,21 @@ namespace Pothosware.SoapySDR
             {
             }
 
-            public override void Handle(LogLevel logLevel, string message) => Delegate?.Invoke(logLevel, message);
+            // Called from native code, possibly on a driver thread, so an exception must not
+            // unwind through it. One raised during Logger.Log is rethrown to its caller once
+            // native code has returned; any other is reported on stderr.
+            public override void Handle(LogLevel logLevel, string message)
+            {
+                try
+                {
+                    Delegate?.Invoke(logLevel, message);
+                }
+                catch (Exception ex)
+                {
+                    if (InLog && PendingException == null) PendingException = ExceptionDispatchInfo.Capture(ex);
+                    else Console.Error.WriteLine("SoapySDR log handler threw an exception: {0}", ex);
+                }
+            }
         }
 
         /// <summary>
@@ -40,7 +56,14 @@ namespace Pothosware.SoapySDR
             set => LogHandlerBase.SetLogLevel(value);
         }
 
+        [ThreadStatic] private static bool InLog;
+
+        [ThreadStatic] private static ExceptionDispatchInfo PendingException;
+
+        // Created on first registration and kept for the life of the process.
         private static CSharpLogHandler LogHandler = null;
+
+        private static readonly object RegistrationLock = new object();
 
         /// <summary>
         /// Register a custom logging function to be used for all SoapySDR logging calls.
@@ -48,15 +71,19 @@ namespace Pothosware.SoapySDR
         /// <param name="del">A logging function, or null for the default logger (prints to stderr).</param>
         public static void RegisterLogHandler(LoggerDelegate del)
         {
-            if(del != null)
+            lock(RegistrationLock)
             {
-                LogHandler = new CSharpLogHandler();
-                Delegate = del;
-            }
-            else
-            {
-                LogHandler = null;
-                Delegate = null;
+                if(del != null)
+                {
+                    if (LogHandler == null) LogHandler = new CSharpLogHandler();
+                    Delegate = del;
+                    LogHandlerBase.Route(true);
+                }
+                else
+                {
+                    LogHandlerBase.Route(false);
+                    Delegate = null;
+                }
             }
         }
 
@@ -65,7 +92,24 @@ namespace Pothosware.SoapySDR
         /// </summary>
         /// <param name="logLevel">The message's priority</param>
         /// <param name="message">The message string</param>
-        public static void Log(LogLevel logLevel, string message) => LogHandlerBase.Log(logLevel, message);
+        public static void Log(LogLevel logLevel, string message)
+        {
+            // A handler may itself call Log, so restore the outer state.
+            var outerInLog = InLog;
+            InLog = true;
+            try
+            {
+                LogHandlerBase.Log(logLevel, message);
+            }
+            finally
+            {
+                InLog = outerInLog;
+            }
+
+            var pending = PendingException;
+            PendingException = null;
+            pending?.Throw();
+        }
 
         /// <summary>
         /// Log a message with a given level and string, formatted with System.String.Format().

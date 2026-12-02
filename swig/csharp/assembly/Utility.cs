@@ -66,8 +66,6 @@ namespace Pothosware.SoapySDR
         {
             if (input is Kwargs) return (Kwargs)input;
 
-            Kwargs kwargs;
-
             var output = new Kwargs();
             foreach(var pair in input)
             {

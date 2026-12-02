@@ -23,6 +23,7 @@ namespace Pothosware.SoapySDR
             base(device, format, channels, kwargs)
         {
             _streamHandle = device.SetupStreamInternal(Direction.Tx, format, new UnsignedListInternal(channels), kwargs);
+            TrackOpenStream();
         }
 
         /// <summary>
@@ -75,20 +76,25 @@ namespace Pothosware.SoapySDR
 
                 var memsAsSizes = Utility.ToPointerListInternal(
                     memory,
-#pragma warning disable IDE0059 // Unnecessary assignment of a value
                     out MemoryHandle[] memoryHandles);
-#pragma warning restore IDE0059 // Unnecessary assignment of a value
 
-                var deviceOutput = _device.WriteStreamInternal(
-                    _streamHandle,
-                    memsAsSizes,
-                    (uint)memory[0].Length,
-                    flags,
-                    timeNs,
-                    timeoutUs);
+                try
+                {
+                    var deviceOutput = _device.WriteStreamInternal(
+                        _streamHandle,
+                        memsAsSizes,
+                        (uint)memory[0].Length,
+                        flags,
+                        timeNs,
+                        timeoutUs);
 
-                result = deviceOutput.Second;
-                ret = deviceOutput.First;
+                    result = deviceOutput.Second;
+                    ret = deviceOutput.First;
+                }
+                finally
+                {
+                    foreach (var handle in memoryHandles) handle.Dispose();
+                }
             }
             else throw new InvalidOperationException("Stream is closed");
 
