@@ -102,6 +102,7 @@ static inline SoapySDRKwargs toKwargs(const SoapySDR::Kwargs &args)
     {
         if (SoapySDRKwargs_set(&out, it.first.c_str(), it.second.c_str()) != 0)
         {
+            SoapySDRKwargs_clear(&out);
             throw std::bad_alloc();
         }
     }
@@ -111,7 +112,18 @@ static inline SoapySDRKwargs toKwargs(const SoapySDR::Kwargs &args)
 static inline SoapySDRKwargs *toKwargsList(const SoapySDR::KwargsList &args, size_t *length)
 {
     auto outArgs = callocArrayType<SoapySDRKwargs>(args.size());
-    for (size_t i = 0; i < args.size(); i++) outArgs[i] = toKwargs(args[i]);
+    for (size_t i = 0; i < args.size(); i++)
+    {
+        try
+        {
+            outArgs[i] = toKwargs(args[i]);
+        }
+        catch (const std::bad_alloc &)
+        {
+            SoapySDRKwargsList_clear(outArgs, i);
+            throw;
+        }
+    }
     *length = args.size();
     return outArgs;
 }
@@ -137,9 +149,12 @@ static inline SoapySDRArgInfo toArgInfo(const SoapySDR::ArgInfo &info)
         out.type = SoapySDRArgInfoType(info.type);
         out.range = toRange(info.range);
         out.options = toStrArray(info.options, &out.numOptions);
+        // The C struct has one count for both arrays: keep at most numOptions names, and
+        // pad with NULL so clients never read past a short list of names.
+        const size_t numNames = std::min(info.optionNames.size(), out.numOptions);
+        const std::vector<std::string> names(info.optionNames.begin(), info.optionNames.begin() + numNames);
         size_t namesLength = 0;
-        // will be calloc-ed to be at least as long as options to prevent clients from reading garbage
-        out.optionNames = toStrArray(info.optionNames, &namesLength, out.numOptions);
+        out.optionNames = toStrArray(names, &namesLength, out.numOptions);
     }
     catch (const std::bad_alloc &)
     {
@@ -155,7 +170,15 @@ static inline SoapySDRArgInfo *toArgInfoList(const SoapySDR::ArgInfoList &infos,
     auto out = callocArrayType<SoapySDRArgInfo>(infos.size());
     for (size_t i = 0; i < infos.size(); i++)
     {
-        out[i] = toArgInfo(infos[i]);
+        try
+        {
+            out[i] = toArgInfo(infos[i]);
+        }
+        catch (const std::bad_alloc &)
+        {
+            SoapySDRArgInfoList_clear(out, i);
+            throw;
+        }
     }
     *length = infos.size();
     return out;

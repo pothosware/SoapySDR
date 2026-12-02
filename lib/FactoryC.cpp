@@ -50,23 +50,34 @@ int SoapySDRDevice_unmake(SoapySDRDevice *device)
 /*******************************************************************
  * Parallel support
  ******************************************************************/
+static SoapySDRDevice **toDeviceArray(const std::vector<SoapySDR::Device *> &devices)
+{
+    try
+    {
+        auto outDevices = callocArrayType<SoapySDRDevice *>(devices.size());
+        for (size_t i = 0; i < devices.size(); i++) outDevices[i] = (SoapySDRDevice *)devices[i];
+        return outDevices;
+    }
+    catch (...)
+    {
+        SoapySDR::Device::unmake(devices);
+        throw;
+    }
+}
+
 SoapySDRDevice **SoapySDRDevice_make_list(const SoapySDRKwargs *argsList, const size_t length)
 {
     __SOAPY_SDR_C_TRY
-    auto outDevices = callocArrayType<SoapySDRDevice *>(length);
     const auto devices = SoapySDR::Device::make(toKwargsList(argsList, length));
-    for (size_t i = 0; i < length; i++) outDevices[i] = (SoapySDRDevice *)devices[i];
-    return outDevices;
+    return toDeviceArray(devices);
     __SOAPY_SDR_C_CATCH_RET(nullptr);
 }
 
 SoapySDRDevice **SoapySDRDevice_make_listStrArgs(const char* const *argsList, const size_t length)
 {
     __SOAPY_SDR_C_TRY
-    auto outDevices = callocArrayType<SoapySDRDevice *>(length);
     const auto devices = SoapySDR::Device::make(toStringVector(argsList, length));
-    for (size_t i = 0; i < length; i++) outDevices[i] = (SoapySDRDevice *)devices[i];
-    return outDevices;
+    return toDeviceArray(devices);
     __SOAPY_SDR_C_CATCH_RET(nullptr);
 }
 
