@@ -248,8 +248,8 @@ function Utility.__processRawArgInfo(argInfo)
         optionNames = {}
     }
     for i = 0, tonumber(argInfo.numOptions)-1 do
-        ret[options][i+1] = ffi.string(argInfo.options[i])
-        ret[optionNames][i+1] = ffi.string(argInfo.optionNames[i])
+        ret.options[i+1] = ffi.string(argInfo.options[i])
+        ret.optionNames[i+1] = ffi.string(argInfo.optionNames[i])
     end
 
     return ret
@@ -294,7 +294,7 @@ function Utility.processRawArgInfoList(argInfoList, lengthPtr)
     local len = tonumber(lengthPtr[0])
 
     for i = 0,len-1 do
-        ret[i+1] = Utility.__processRawArgInfo(argInfoList)
+        ret[i+1] = Utility.__processRawArgInfo(argInfoList[i])
     end
 
     lib.SoapySDRArgInfoList_clear(argInfoList, len)
