@@ -102,6 +102,7 @@ static inline SoapySDRKwargs toKwargs(const SoapySDR::Kwargs &args)
     {
         if (SoapySDRKwargs_set(&out, it.first.c_str(), it.second.c_str()) != 0)
         {
+            SoapySDRKwargs_clear(&out);
             throw std::bad_alloc();
         }
     }
@@ -111,7 +112,18 @@ static inline SoapySDRKwargs toKwargs(const SoapySDR::Kwargs &args)
 static inline SoapySDRKwargs *toKwargsList(const SoapySDR::KwargsList &args, size_t *length)
 {
     auto outArgs = callocArrayType<SoapySDRKwargs>(args.size());
-    for (size_t i = 0; i < args.size(); i++) outArgs[i] = toKwargs(args[i]);
+    for (size_t i = 0; i < args.size(); i++)
+    {
+        try
+        {
+            outArgs[i] = toKwargs(args[i]);
+        }
+        catch (const std::bad_alloc &)
+        {
+            SoapySDRKwargsList_clear(outArgs, i);
+            throw;
+        }
+    }
     *length = args.size();
     return outArgs;
 }
@@ -158,7 +170,15 @@ static inline SoapySDRArgInfo *toArgInfoList(const SoapySDR::ArgInfoList &infos,
     auto out = callocArrayType<SoapySDRArgInfo>(infos.size());
     for (size_t i = 0; i < infos.size(); i++)
     {
-        out[i] = toArgInfo(infos[i]);
+        try
+        {
+            out[i] = toArgInfo(infos[i]);
+        }
+        catch (const std::bad_alloc &)
+        {
+            SoapySDRArgInfoList_clear(out, i);
+            throw;
+        }
     }
     *length = infos.size();
     return out;
