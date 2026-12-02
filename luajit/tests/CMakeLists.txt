@@ -33,6 +33,7 @@ endif()
 ## Tests
 ########################################################################
 set(tests
+    TestArgInfo
     TestConvertTypes
     TestDeviceAPI
     TestEnumerateDevices
