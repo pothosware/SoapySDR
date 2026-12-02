@@ -23,6 +23,7 @@ namespace Pothosware.SoapySDR
             base(device, format, channels, kwargs)
         {
             _streamHandle = device.SetupStreamInternal(Direction.Tx, format, new UnsignedListInternal(channels), kwargs);
+            TrackOpenStream();
         }
 
         /// <summary>
