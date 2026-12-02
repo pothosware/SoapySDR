@@ -30,6 +30,7 @@ void SoapySDR_free(void *ptr)
 
 void SoapySDRStrings_clear(char ***elems, const size_t length)
 {
+    if (*elems == NULL) return;
     for (size_t i = 0; i < length; i++)
     {
         SoapySDR_free((*elems)[i]);

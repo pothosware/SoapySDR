@@ -137,9 +137,12 @@ static inline SoapySDRArgInfo toArgInfo(const SoapySDR::ArgInfo &info)
         out.type = SoapySDRArgInfoType(info.type);
         out.range = toRange(info.range);
         out.options = toStrArray(info.options, &out.numOptions);
+        // The C struct has one count for both arrays: keep at most numOptions names, and
+        // pad with NULL so clients never read past a short list of names.
+        const size_t numNames = std::min(info.optionNames.size(), out.numOptions);
+        const std::vector<std::string> names(info.optionNames.begin(), info.optionNames.begin() + numNames);
         size_t namesLength = 0;
-        // will be calloc-ed to be at least as long as options to prevent clients from reading garbage
-        out.optionNames = toStrArray(info.optionNames, &namesLength, out.numOptions);
+        out.optionNames = toStrArray(names, &namesLength, out.numOptions);
     }
     catch (const std::bad_alloc &)
     {
