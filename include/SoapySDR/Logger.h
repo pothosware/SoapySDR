@@ -84,6 +84,8 @@ typedef void (*SoapySDRLogHandler)(const SoapySDRLogLevel logLevel, const char *
  * Register a new system log handler.
  * Platforms should call this to replace the default stdio handler.
  * Passing `NULL` restores the default.
+ * A message being logged on another thread when this is called may
+ * still be passed to the previous handler after this returns.
  */
 SOAPY_SDR_API void SoapySDR_registerLogHandler(const SoapySDRLogHandler handler);
 
