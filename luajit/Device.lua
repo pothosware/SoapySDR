@@ -68,8 +68,8 @@ end
 ---
 -- Abstraction for an SDR transceiver device.
 -- @type Device
-Device = {}
-Device_mt =
+local Device = {}
+local Device_mt =
 {
     __index = Device,
 

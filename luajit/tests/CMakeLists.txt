@@ -41,7 +41,8 @@ set(tests
     TestFormats
     TestLogger
     TestStringLists
-    TestTimeConversion)
+    TestTimeConversion
+    TestUtility)
 
 foreach(test ${tests})
     add_test(

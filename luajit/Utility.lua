@@ -32,6 +32,8 @@ local ffiUnsignedIntPtrType = ffi.typeof("unsigned int*")
 local ffiDoublePtrType = ffi.typeof("double*")
 
 local ffiBoolType = ffi.typeof("bool")
+local ffiSignedCharType = ffi.typeof("signed char")
+local ffiUnsignedCharType = ffi.typeof("unsigned char")
 local ffiChar = ffi.typeof("char")
 local ffiSignedChar = ffi.typeof("signed char")
 local ffiShortType = ffi.typeof("short")
@@ -65,8 +67,6 @@ function Utility.isFFIBool(obj)
     return (not Utility.isNativeLuaType(obj)) and (ffi.typeof(obj) == ffiBoolType)
 end
 
--- Note: the char types aren't triggering this, but it's enough of a corner case that it's
--- fine.
 function Utility.isFFINumeric(obj)
     if Utility.isNativeLuaType(obj) then return false; end
 
@@ -78,8 +78,7 @@ function Utility.isFFINumeric(obj)
             (ffiType == ffiLongType) or (ffiType == ffiUnsignedLongType) or
             (ffiType == ffiLongLongType) or (ffiType == ffiUnsignedLongLongType) or
             (ffiType == ffiInt64Type) or (ffiType == ffiUInt64Type) or
-            (ffiType == ffiFloatType) or (ffiType == ffiUnsignedFloatType) or
-            (ffiType == ffiDoubleType) or (ffiType == ffiUnsignedDoubleType))
+            (ffiType == ffiFloatType) or (ffiType == ffiDoubleType))
 end
 
 function Utility.isRawUnsignedPtr(obj)
@@ -211,13 +210,13 @@ end
 
 -- See Types.hpp
 function Utility.stringToSoapySetting(settingStr, settingType)
-    if settingType == SoapySDR.ArgInfoType.BOOL then
+    if settingType == lib.SOAPY_SDR_ARG_INFO_BOOL then
         if (#settingStr == 0) or (settingStr == tostring(false)) then return false
         elseif settingStr == tostring(true) then return true
         else return (tonumber(settingStr) ~= 0)
         end
-    elseif settingType == SoapySDR.ArgInfoType.INT then return math.floor(tonumber(settingStr) + 0.5)
-    elseif settingType == SoapySDR.ArgInfoType.FLOAT then return tonumber(settingStr)
+    elseif settingType == lib.SOAPY_SDR_ARG_INFO_INT then return math.floor(tonumber(settingStr) + 0.5)
+    elseif settingType == lib.SOAPY_SDR_ARG_INFO_FLOAT then return tonumber(settingStr)
     else return settingStr
     end
 end
