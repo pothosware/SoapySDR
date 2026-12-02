@@ -137,7 +137,8 @@ using System.Linq;"
             }
             catch (Exception ex)
             {
-                Logger.Log(LogLevel.Error, "Failed to close stream while disposing device: " + ex.Message);
+                // Not Logger.Log, which rethrows handler exceptions: this may run on the finalizer thread.
+                LogHandlerBase.Log(LogLevel.Error, "Failed to close stream while disposing device: " + ex.Message);
             }
         }
         _openStreams.Clear();
