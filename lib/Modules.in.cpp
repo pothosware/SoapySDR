@@ -38,7 +38,13 @@ std::string getEnvImpl(const char *name)
     delete [] buffer;
     return result;
     #else
+    // Ignore the environment in setuid and other privileged processes, so it cannot
+    // choose the plugins they load (secure_getenv is a glibc extension).
+    #ifdef __GLIBC__
+    const char *result = secure_getenv(name);
+    #else
     const char *result = getenv(name);
+    #endif
     if (result != NULL) return result;
     #endif
     return "";
