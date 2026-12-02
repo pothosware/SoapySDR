@@ -51,10 +51,10 @@ SoapySDR::KwargsList SoapySDR::Device::enumerate(const Kwargs &args)
     static std::map<std::pair<std::string, Kwargs>,
         std::pair<std::chrono::high_resolution_clock::time_point, std::shared_future<KwargsList>>
     > cache;
+    static const auto CACHE_TIMEOUT = std::chrono::seconds(1);
 
     //clean expired entries from the cache
     {
-        static const auto CACHE_TIMEOUT = std::chrono::seconds(1);
         std::lock_guard<std::recursive_mutex> lock(cacheMutex);
         const auto now = std::chrono::high_resolution_clock::now();
         for (auto it = cache.begin(); it != cache.end();)
@@ -76,7 +76,7 @@ SoapySDR::KwargsList SoapySDR::Device::enumerate(const Kwargs &args)
         auto &cacheEntry = cache[std::make_pair(it.first, args)];
 
         //use the cache entry if its been initialized (valid) and not expired
-        if (cacheEntry.second.valid() && cacheEntry.first > std::chrono::high_resolution_clock::now())
+        if (cacheEntry.second.valid() && cacheEntry.first+CACHE_TIMEOUT > std::chrono::high_resolution_clock::now())
         {
             futures[it.first] = cacheEntry.second;
         }
