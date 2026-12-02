@@ -12,7 +12,9 @@
 #pragma once
 #include <SoapySDR/Config.hpp>
 #include <SoapySDR/Types.h>
+#include <cctype>
 #include <cstring>
+#include <limits>
 #include <type_traits>
 #include <vector>
 #include <stdexcept>
@@ -51,6 +53,7 @@ typedef std::vector<Kwargs> KwargsList;
  * \tparam Type the specified output type
  * \param s the setting value as a string
  * \return the value converted to Type
+ * \throws std::out_of_range if an integer value does not fit in Type
  */
 template <typename Type>
 Type StringToSetting(const std::string &s);
@@ -204,13 +207,27 @@ typename std::enable_if<std::is_same<Type, bool>::value, Type>::type StringToSet
 template <typename Type>
 typename std::enable_if<!std::is_same<Type, bool>::value && std::is_integral<Type>::value && std::is_signed<Type>::value, Type>::type StringToSetting(const std::string &s)
 {
-    return Type(std::stoll(s));
+    const long long value = std::stoll(s);
+    if (value < (std::numeric_limits<Type>::min)() || value > (std::numeric_limits<Type>::max)())
+        throw std::out_of_range("StringToSetting: " + s + " is out of range");
+    return Type(value);
 }
 
 template <typename Type>
 typename std::enable_if<!std::is_same<Type, bool>::value && std::is_integral<Type>::value && std::is_unsigned<Type>::value, Type>::type StringToSetting(const std::string &s)
 {
-    return Type(std::stoull(s));
+    //stoull accepts a minus sign and wraps the result; only "-0" is in range
+    size_t first = 0;
+    while (first < s.size() && std::isspace(static_cast<unsigned char>(s[first]))) first++;
+    if (first < s.size() && s[first] == '-')
+    {
+        if (std::stoll(s) != 0) throw std::out_of_range("StringToSetting: " + s + " is out of range");
+        return Type(0);
+    }
+    const unsigned long long value = std::stoull(s);
+    if (value > (std::numeric_limits<Type>::max)())
+        throw std::out_of_range("StringToSetting: " + s + " is out of range");
+    return Type(value);
 }
 
 template <typename Type>
