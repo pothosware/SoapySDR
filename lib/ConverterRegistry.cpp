@@ -4,14 +4,24 @@
 
 #include <SoapySDR/ConverterRegistry.hpp>
 #include <algorithm>
+#include <mutex>
 #include <stdexcept>
 
 void lateLoadDefaultConverters(void);
 
 static SoapySDR::ConverterRegistry::FormatConverters formatConverters;
 
+//modules register converters while other threads may be looking them up
+static std::mutex &getConvertersMutex(void)
+{
+  static std::mutex mutex;
+  return mutex;
+}
+
 SoapySDR::ConverterRegistry::ConverterRegistry(const std::string &sourceFormat, const std::string &targetFormat, const FunctionPriority &priority, ConverterFunction converterFunction)
 {
+  std::lock_guard<std::mutex> lock(getConvertersMutex());
+
   if (formatConverters.count(sourceFormat) == 0)
     ;
   else if (formatConverters[sourceFormat].count(targetFormat) == 0)
@@ -30,6 +40,7 @@ SoapySDR::ConverterRegistry::ConverterRegistry(const std::string &sourceFormat, 
 std::vector<std::string> SoapySDR::ConverterRegistry::listTargetFormats(const std::string &sourceFormat)
 {
   lateLoadDefaultConverters();
+  std::lock_guard<std::mutex> lock(getConvertersMutex());
 
   std::vector<std::string> targets;
 
@@ -49,6 +60,7 @@ std::vector<std::string> SoapySDR::ConverterRegistry::listTargetFormats(const st
 std::vector<std::string> SoapySDR::ConverterRegistry::listSourceFormats(const std::string &targetFormat)
 {
   lateLoadDefaultConverters();
+  std::lock_guard<std::mutex> lock(getConvertersMutex());
 
   std::vector<std::string> sources;
 
@@ -66,6 +78,7 @@ std::vector<std::string> SoapySDR::ConverterRegistry::listSourceFormats(const st
 std::vector<SoapySDR::ConverterRegistry::FunctionPriority> SoapySDR::ConverterRegistry::listPriorities(const std::string &sourceFormat, const std::string &targetFormat)
 {
   lateLoadDefaultConverters();
+  std::lock_guard<std::mutex> lock(getConvertersMutex());
 
   std::vector<FunctionPriority> priorities;
   
@@ -91,6 +104,7 @@ std::vector<SoapySDR::ConverterRegistry::FunctionPriority> SoapySDR::ConverterRe
 SoapySDR::ConverterRegistry::ConverterFunction SoapySDR::ConverterRegistry::getFunction(const std::string &sourceFormat, const std::string &targetFormat)
 {
   lateLoadDefaultConverters();
+  std::lock_guard<std::mutex> lock(getConvertersMutex());
 
   if (formatConverters.count(sourceFormat) == 0)
     {
@@ -116,6 +130,7 @@ SoapySDR::ConverterRegistry::ConverterFunction SoapySDR::ConverterRegistry::getF
 SoapySDR::ConverterRegistry::ConverterFunction SoapySDR::ConverterRegistry::getFunction(const std::string &sourceFormat, const std::string &targetFormat, const FunctionPriority &priority)
 {
   lateLoadDefaultConverters();
+  std::lock_guard<std::mutex> lock(getConvertersMutex());
 
   if (formatConverters.count(sourceFormat) == 0)
     {
@@ -141,6 +156,7 @@ SoapySDR::ConverterRegistry::ConverterFunction SoapySDR::ConverterRegistry::getF
 std::vector<std::string> SoapySDR::ConverterRegistry::listAvailableSourceFormats(void)
 {
     lateLoadDefaultConverters();
+    std::lock_guard<std::mutex> lock(getConvertersMutex());
 
     std::vector<std::string> sources;
     for (const auto &it : formatConverters)
