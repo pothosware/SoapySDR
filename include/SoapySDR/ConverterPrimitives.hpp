@@ -112,14 +112,14 @@ inline int16_t S32toS16(int32_t from){
   return int16_t(from >> 16);
 }
 inline int32_t S16toS32(int16_t from){
-  return int32_t(from << 16);
+  return int32_t(from) * (1 << 16);
 }
 
 inline int8_t S16toS8(int16_t from){
   return int8_t(from >> 8);
 }
 inline int16_t S8toS16(int8_t from){
-  return int16_t(from << 8);
+  return int16_t(from * (1 << 8));
 }
 
 // compound conversions
