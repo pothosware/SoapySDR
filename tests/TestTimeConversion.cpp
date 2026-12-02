@@ -85,6 +85,19 @@ int main(void)
     }
     printf("OK\n");
 
+    //rates below one tick per second have no integer rate component
+    printf("Test sub-unity rates...\n");
+    if (SoapySDR::ticksToTimeNs(1, 0.5) != 2000000000LL) return EXIT_FAILURE;
+    if (SoapySDR::ticksToTimeNs(-3, 0.25) != -12000000000LL) return EXIT_FAILURE;
+    (void)SoapySDR::ticksToTimeNs(1, 0.0); //invalid rate: result unspecified, but must not trap
+    for (size_t i = 0; i < 100; i++)
+    {
+        const long long ticks = rand64bits() >> 40; //keep time in nanoseconds within range
+        if (!loopbackTicksToTime(ticks, 0.5)) return EXIT_FAILURE;
+        if (!loopbackTicksToTime(-ticks, 0.75)) return EXIT_FAILURE;
+    }
+    printf("OK\n");
+
     printf("DONE!\n");
     return EXIT_SUCCESS;
 }
