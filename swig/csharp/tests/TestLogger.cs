@@ -109,6 +109,48 @@ public class TestLogger
         Pothosware.SoapySDR.Logger.RegisterLogHandler(null);
     }
 
+    [Test]
+    public void Test_LoggerReregistrationSurvivesGC()
+    {
+        string lastMessage = null;
+
+        Pothosware.SoapySDR.Logger.RegisterLogHandler((logLevel, message) => { });
+        Pothosware.SoapySDR.Logger.RegisterLogHandler((logLevel, message) => lastMessage = message);
+
+        // Collecting the first registration must not unregister the second.
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        Pothosware.SoapySDR.Logger.Log(Pothosware.SoapySDR.LogLevel.Error, "after GC");
+        Pothosware.SoapySDR.Logger.RegisterLogHandler(null);
+
+        Assert.AreEqual("after GC", lastMessage);
+    }
+
+    [Test]
+    public void Test_LoggerExceptionFromNestedLog()
+    {
+        Pothosware.SoapySDR.Logger.LogLevel = Pothosware.SoapySDR.LogLevel.Notice;
+
+        // A handler that logs again: the inner exception reaches the outer handler,
+        // and the outer handler's exception reaches the caller.
+        Pothosware.SoapySDR.Logger.RegisterLogHandler((logLevel, message) =>
+        {
+            if (message == "outer")
+            {
+                var inner = Assert.Throws<InvalidOperationException>(delegate { Pothosware.SoapySDR.Logger.Log(logLevel, "inner"); });
+                throw new InvalidOperationException("outer saw " + inner.Message);
+            }
+            throw new InvalidOperationException(message);
+        });
+
+        var ex = Assert.Throws<InvalidOperationException>(delegate { Pothosware.SoapySDR.Logger.Log(Pothosware.SoapySDR.LogLevel.Error, "outer"); });
+        Assert.AreEqual("outer saw inner", ex.Message);
+
+        Pothosware.SoapySDR.Logger.RegisterLogHandler(null);
+    }
+
     [OneTimeTearDown]
     public void TearDown()
     {
