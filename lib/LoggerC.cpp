@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSL-1.0
 
 #include <SoapySDR/Logger.h>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -68,20 +69,27 @@ static void defaultLogHandler(const SoapySDRLogLevel logLevel, const char *messa
     }
 }
 
-static SoapySDRLogHandler registeredLogHandler = &defaultLogHandler;
-static SoapySDRLogLevel registeredLogLevel = getDefaultLogLevel();
+// Atomic: drivers log from their own threads while the application may change these.
+static std::atomic<SoapySDRLogHandler> registeredLogHandler(&defaultLogHandler);
+static std::atomic<SoapySDRLogLevel> registeredLogLevel(getDefaultLogLevel());
+
+// Streaming status indicators are always passed on, whatever the level.
+static bool isLogged(const SoapySDRLogLevel logLevel)
+{
+    return logLevel == SOAPY_SDR_SSI || logLevel <= registeredLogLevel.load();
+}
 
 extern "C" {
 
 void SoapySDR_log(const SoapySDRLogLevel logLevel, const char *message)
 {
-    if (logLevel > registeredLogLevel && logLevel != SOAPY_SDR_SSI) return;
-    return registeredLogHandler(logLevel, message);
+    if (!isLogged(logLevel)) return;
+    return registeredLogHandler.load()(logLevel, message);
 }
 
 void SoapySDR_vlogf(const SoapySDRLogLevel logLevel, const char *format, va_list argList)
 {
-    if (logLevel > registeredLogLevel) return;
+    if (!isLogged(logLevel)) return;
     char message[8*1024];
     if (std::vsnprintf(message, sizeof(message), format, argList) > 0)
     {
@@ -95,21 +103,17 @@ void SoapySDR_vlogf(const SoapySDRLogLevel logLevel, const char *format, va_list
  **********************************************************************/
 void SoapySDR_registerLogHandler(const SoapySDRLogHandler handler)
 {
-    if (handler) {
-        registeredLogHandler = handler;
-    } else {
-        registeredLogHandler = defaultLogHandler;
-    }
+    registeredLogHandler.store(handler ? handler : &defaultLogHandler);
 }
 
 void SoapySDR_setLogLevel(const SoapySDRLogLevel logLevel)
 {
-    registeredLogLevel = logLevel;
+    registeredLogLevel.store(logLevel);
 }
 
 SoapySDRLogLevel SoapySDR_getLogLevel(void)
 {
-    return registeredLogLevel;
+    return registeredLogLevel.load();
 }
 
 }
