@@ -127,6 +127,7 @@ int main(void)
     if (!checkEnumerateCache()) return EXIT_FAILURE;
     if (!checkConcurrentMakeSharesDevice()) return EXIT_FAILURE;
     if (!checkConcurrentMakeWithoutEnumeration()) return EXIT_FAILURE;
+    if (!checkParallelMakeCleansUpOnFailure()) return EXIT_FAILURE;
     printf("DONE!\n");
     return EXIT_SUCCESS;
 }

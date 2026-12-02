@@ -259,19 +259,23 @@ std::vector<SoapySDR::Device *> SoapySDR::Device::make(const KwargsList &argsLis
         futures.push_back(std::async(std::launch::async, [args]{return SoapySDR::Device::make(args);}));
     }
 
+    //wait on every future so that devices which open after a failure are not lost
     std::vector<Device *> devices;
-    try
+    std::exception_ptr firstError;
+    for (auto &future : futures)
     {
-        for (auto &future : futures) devices.push_back(future.get());
+        try {devices.push_back(future.get());}
+        catch(...) {if (!firstError) firstError = std::current_exception();}
     }
-    catch(...)
+
+    if (firstError)
     {
-        //cleanup all devices made so far, and squelch their errors
+        //cleanup all devices that were made, and squelch their errors
         try{SoapySDR::Device::unmake(devices);}
         catch(...){}
 
-        //and then rethrow the exception after cleanup
-        throw;
+        //and then rethrow the first exception after cleanup
+        std::rethrow_exception(firstError);
     }
     return devices;
 }
