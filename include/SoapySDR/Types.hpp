@@ -13,6 +13,7 @@
 #include <SoapySDR/Config.hpp>
 #include <SoapySDR/Types.h>
 #include <cstring>
+#include <cstdlib>
 #include <type_traits>
 #include <vector>
 #include <stdexcept>
