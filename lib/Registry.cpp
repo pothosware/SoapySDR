@@ -72,6 +72,7 @@ SoapySDR::Registry::~Registry(void)
 {
     //erase entry
     if (_name.empty()) return;
+    std::lock_guard<std::recursive_mutex> lock(getRegistryMutex());
     getFunctionTable().erase(_name);
 }
 
