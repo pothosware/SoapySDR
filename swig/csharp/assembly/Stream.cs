@@ -9,8 +9,11 @@ namespace Pothosware.SoapySDR
     /// <summary>
     /// The base class for representing transmit or receive streams. This
     /// class will never be used itself. See TxStream and RxStream.
+    ///
+    /// A stream is closed by Close() or Dispose(), or by its Device when the
+    /// Device is disposed or finalized, whichever happens first.
     /// </summary>
-    public class Stream
+    public class Stream : IDisposable
     {
         internal Device _device = null;
         internal StreamHandle _streamHandle = null;
@@ -51,16 +54,52 @@ namespace Pothosware.SoapySDR
             StreamArgs = kwargs;
         }
 
-        ~Stream()
+        // Called by subclasses once _streamHandle is set up.
+        // The device closes the stream if it is disposed first, so the handle must
+        // stay valid until then: its own finalizer would free it in arbitrary order.
+        internal void TrackOpenStream()
         {
-            if(_active)               Deactivate();
-            if(_streamHandle != null) Close();
+            GC.SuppressFinalize(_streamHandle);
+            _device.TrackStream(this);
+        }
+
+        // Called by the device, before it is unmade, for streams still open.
+        internal void CloseForDevice()
+        {
+            if (_streamHandle == null) return;
+            if (_active) _device.DeactivateStreamInternal(_streamHandle, StreamFlags.None, 0);
+            _active = false;
+            _device.CloseStreamInternal(_streamHandle);
+            ReleaseHandle();
+        }
+
+        private void ReleaseHandle()
+        {
+            _streamHandle.Dispose();
+            _streamHandle = null;
+        }
+
+        /// <summary>
+        /// Deactivate the stream if it is active, and close it if it is open.
+        /// </summary>
+        public void Dispose()
+        {
+            if (_streamHandle == null) return;
+            if (_active) Deactivate();
+            Close();
         }
 
         /// <summary>
         /// The number of elements per channel this stream can handle in a single read/write call.
         /// </summary>
-        public ulong MTU => _device.GetStreamMTUInternal(_streamHandle);
+        public ulong MTU
+        {
+            get
+            {
+                ThrowIfClosed();
+                return _device.GetStreamMTUInternal(_streamHandle);
+            }
+        }
 
         /// <summary>
         /// Activate the stream to prepare it for read/write operations.
@@ -132,7 +171,8 @@ namespace Pothosware.SoapySDR
             if (_streamHandle != null)
             {
                 _device.CloseStreamInternal(_streamHandle);
-                _streamHandle = null;
+                _device.UntrackStream(this);
+                ReleaseHandle();
             }
             else throw new InvalidOperationException("Stream is already closed");
         }
@@ -141,8 +181,14 @@ namespace Pothosware.SoapySDR
         // Utility
         //
 
+        private void ThrowIfClosed()
+        {
+            if (_streamHandle == null) throw new InvalidOperationException("Stream is closed");
+        }
+
         protected void ValidateSpan<T>(ReadOnlySpan<T> span) where T : unmanaged
         {
+            ThrowIfClosed();
             var numChannels = _streamHandle.GetChannels().Length;
             var format = _streamHandle.GetFormat();
             var complexFormatString = Utility.GetFormatString<T>();
@@ -159,6 +205,7 @@ namespace Pothosware.SoapySDR
 
         protected void ValidateMemory<T>(ReadOnlyMemory<T>[] mems) where T : unmanaged
         {
+            ThrowIfClosed();
             var numChannels = _streamHandle.GetChannels().Length;
             var format = _streamHandle.GetFormat();
 
@@ -180,12 +227,13 @@ namespace Pothosware.SoapySDR
 
         protected void ValidateIntPtrArray(IntPtr[] intPtrs)
         {
+            ThrowIfClosed();
             var numChannels = _streamHandle.GetChannels().Length;
             if (intPtrs == null)
                 throw new ArgumentNullException("mems");
             else if (intPtrs.Length != numChannels)
                 throw new ArgumentException(string.Format("Stream is configured for {0} channel(s). Cannot accept {1} buffer(s).", numChannels, intPtrs.Length));
-            else if (intPtrs.Any(x => x == null))
+            else if (intPtrs.Any(x => x == IntPtr.Zero))
                 throw new ArgumentNullException("intPtrs");
         }
 

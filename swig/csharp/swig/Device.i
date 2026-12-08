@@ -40,6 +40,7 @@ using System.Linq;"
 %typemap(csdisposing, methodname="Dispose", methodmodifiers="protected", parameters="bool disposing") SoapySDR::Device {
     lock(this) {
       if (swigCPtr.Handle != global::System.IntPtr.Zero) {
+        CloseOpenStreams();
         if (swigCMemOwn) {
           swigCMemOwn = false;
           Unmake(this);
@@ -53,6 +54,7 @@ using System.Linq;"
 %typemap(csdisposing_derived, methodname="Dispose", methodmodifiers="protected", parameters="bool disposing") SoapySDR::Device {
     lock(this) {
       if (swigCPtr.Handle != global::System.IntPtr.Zero) {
+        CloseOpenStreams();
         if (swigCMemOwn) {
           swigCMemOwn = false;
           Unmake(this);
@@ -110,6 +112,38 @@ using System.Linq;"
 
 %typemap(cscode) SoapySDR::Device
 %{
+    // Streams that are still open; the device closes them before it is unmade.
+    // A list, as Stream.Equals is reference equality and a device has few streams.
+    private readonly List<Stream> _openStreams = new List<Stream>();
+
+    internal void TrackStream(Stream stream)
+    {
+        lock(this) _openStreams.Add(stream);
+    }
+
+    internal void UntrackStream(Stream stream)
+    {
+        lock(this) _openStreams.Remove(stream);
+    }
+
+    // Called with the lock held from Dispose, which may run on the finalizer thread.
+    private void CloseOpenStreams()
+    {
+        foreach (var stream in _openStreams)
+        {
+            try
+            {
+                stream.CloseForDevice();
+            }
+            catch (Exception ex)
+            {
+                // Not Logger.Log, which rethrows handler exceptions: this may run on the finalizer thread.
+                LogHandlerBase.Log(LogLevel.Error, "Failed to close stream while disposing device: " + ex.Message);
+            }
+        }
+        _openStreams.Clear();
+    }
+
     /// <summary>
     /// Enumerate a list of all available devices on the system.
     /// </summary>
@@ -392,7 +426,7 @@ using System.Linq;"
 
     public override int GetHashCode() => HashCodeBuilder.Create()
         .AddValue(GetType())
-        .AddValue(swigCPtr);
+        .AddValue(swigCPtr.Handle);
 %}
 
 %nodefaultctor SoapySDR::Device;
