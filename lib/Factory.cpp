@@ -51,10 +51,10 @@ SoapySDR::KwargsList SoapySDR::Device::enumerate(const Kwargs &args)
     static std::map<std::pair<std::string, Kwargs>,
         std::pair<std::chrono::high_resolution_clock::time_point, std::shared_future<KwargsList>>
     > cache;
+    static const auto CACHE_TIMEOUT = std::chrono::seconds(1);
 
     //clean expired entries from the cache
     {
-        static const auto CACHE_TIMEOUT = std::chrono::seconds(1);
         std::lock_guard<std::recursive_mutex> lock(cacheMutex);
         const auto now = std::chrono::high_resolution_clock::now();
         for (auto it = cache.begin(); it != cache.end();)
@@ -76,7 +76,7 @@ SoapySDR::KwargsList SoapySDR::Device::enumerate(const Kwargs &args)
         auto &cacheEntry = cache[std::make_pair(it.first, args)];
 
         //use the cache entry if its been initialized (valid) and not expired
-        if (cacheEntry.second.valid() && cacheEntry.first > std::chrono::high_resolution_clock::now())
+        if (cacheEntry.second.valid() && cacheEntry.first+CACHE_TIMEOUT > std::chrono::high_resolution_clock::now())
         {
             futures[it.first] = cacheEntry.second;
         }
@@ -167,12 +167,20 @@ SoapySDR::Device* SoapySDR::Device::make(const Kwargs &inputArgs)
     }
 
     //search for a cache entry or launch a future if not found
-    std::map<Kwargs, std::shared_future<Device *>> cache;
+    //concurrent callers for the same enumerated device share one factory call;
+    //without enumeration results there is no device identity, so each call makes its own
+    //the cache is protected by the factory mutex
+    static std::map<Kwargs, std::shared_future<Device *>> cache;
     std::shared_future<Device *> deviceFuture;
     for (const auto &it : makeFunctions)
     {
         if (!specifiedDriver && it.first == "null") continue; //skip null unless explicitly specified
         if (specifiedDriver && hybridArgs.at("driver") != it.first) continue; //filter for driver match
+        if (discoveredArgs.empty())
+        {
+            deviceFuture = std::async(std::launch::deferred, it.second, hybridArgs);
+            break;
+        }
         auto &cacheEntry = cache[discoveredArgs];
         if (!cacheEntry.valid()) cacheEntry = std::async(std::launch::deferred, it.second, hybridArgs);
         deviceFuture = cacheEntry;
@@ -251,19 +259,23 @@ std::vector<SoapySDR::Device *> SoapySDR::Device::make(const KwargsList &argsLis
         futures.push_back(std::async(std::launch::async, [args]{return SoapySDR::Device::make(args);}));
     }
 
+    //wait on every future so that devices which open after a failure are not lost
     std::vector<Device *> devices;
-    try
+    std::exception_ptr firstError;
+    for (auto &future : futures)
     {
-        for (auto &future : futures) devices.push_back(future.get());
+        try {devices.push_back(future.get());}
+        catch(...) {if (!firstError) firstError = std::current_exception();}
     }
-    catch(...)
+
+    if (firstError)
     {
-        //cleanup all devices made so far, and squelch their errors
+        //cleanup all devices that were made, and squelch their errors
         try{SoapySDR::Device::unmake(devices);}
         catch(...){}
 
-        //and then rethrow the exception after cleanup
-        throw;
+        //and then rethrow the first exception after cleanup
+        std::rethrow_exception(firstError);
     }
     return devices;
 }
