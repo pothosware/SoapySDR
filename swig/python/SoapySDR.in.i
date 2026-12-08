@@ -16,7 +16,7 @@ See https://pothosware.github.io/SoapySDR/doxygen/latest/index.html for details.
 "
 %enddef
 
-%module(directors="1", docstring=DOCSTRING) SoapySDR
+%module(docstring=DOCSTRING) SoapySDR
 
 // SWIG 4.0 added the ability to automatically generate Python docstrings
 // from Doxygen input.
@@ -73,7 +73,7 @@ SoapySDR library: {2}""".format(COMPILE_ABI_VERSION, PYTHONLIB_ABI_VERSION, CORE
 #include <SoapySDR/Formats.hpp>
 #include <SoapySDR/Time.hpp>
 #include <SoapySDR/Logger.hpp>
-#include <atomic>
+#include <cstring>
 %}
 
 ////////////////////////////////////////////////////////////////////////
@@ -81,14 +81,9 @@ SoapySDR library: {2}""".format(COMPILE_ABI_VERSION, PYTHONLIB_ABI_VERSION, CORE
 ////////////////////////////////////////////////////////////////////////
 %include <exception.i>
 
-// We only expect to throw DirectorExceptions from within
-// SoapySDR_pythonLogHandlerBase calls.  Catching them permits us to
-// propagate exceptions thrown in the Python log handler callback back to
-// Python.
 %exception
 {
     try{$action}
-    catch (const Swig::DirectorException &e) { SWIG_fail; }
     SWIG_CATCH_STDEXCEPT
     catch (...)
     {SWIG_exception(SWIG_RuntimeError, "unknown");}
@@ -221,58 +216,68 @@ SoapySDR library: {2}""".format(COMPILE_ABI_VERSION, PYTHONLIB_ABI_VERSION, CORE
 %include <SoapySDR/Logger.h>
 %include <SoapySDR/Logger.hpp>
 
-%feature("director:except") {
-    if ($error != NULL) {
-        throw Swig::DirectorMethodException();
-    }
-}
+%{
+#include <mutex>
 
+// The Python callable receiving log messages, or nullptr for the default C handler.
+// Holds a strong reference. Guarded by the mutex; refcounts are only touched with the GIL held.
+static std::mutex _SoapySDR_logHandlerMutex;
+static PyObject *_SoapySDR_logHandler = nullptr;
 
-%feature("director") _SoapySDR_pythonLogHandlerBase;
+// Registered with SoapySDR while a Python handler is set. Called from any thread,
+// including driver threads that Python has never seen.
+static void _SoapySDR_pythonLogTrampoline(const SoapySDR::LogLevel logLevel, const char *message)
+{
+    if (!Py_IsInitialized()) return;
+    PyGILState_STATE gil = PyGILState_Ensure();
 
-%inline %{
-    class _SoapySDR_pythonLogHandlerBase
+    PyObject *handler = nullptr;
     {
-    public:
-        _SoapySDR_pythonLogHandlerBase(void)
-        {
-            globalHandle.store(this, std::memory_order_release);
-            SoapySDR::registerLogHandler(&globalHandler);
-        }
-        virtual ~_SoapySDR_pythonLogHandlerBase(void)
-        {
-            globalHandle.store(nullptr, std::memory_order_release);
-            // Restore the default, C coded, log handler.
-            SoapySDR::registerLogHandler(nullptr);
-        }
-        virtual void handle(const SoapySDR::LogLevel, const char *) = 0;
+        std::lock_guard<std::mutex> lock(_SoapySDR_logHandlerMutex);
+        handler = _SoapySDR_logHandler;
+        Py_XINCREF(handler);
+    }
 
-    private:
-        static void globalHandler(const SoapySDR::LogLevel logLevel, const char *message)
-        {
-            auto *h = globalHandle.load(std::memory_order_acquire);
-            if (h != nullptr) h->handle(logLevel, message);
-        }
+    if (handler != nullptr)
+    {
+        PyObject *ret = PyObject_CallFunction(handler, "iN", int(logLevel),
+            PyUnicode_DecodeUTF8(message, Py_ssize_t(std::strlen(message)), "replace"));
+        // There is no Python caller to raise into, so report like other callbacks do.
+        if (ret == nullptr) PyErr_WriteUnraisable(handler);
+        Py_XDECREF(ret);
+        Py_DECREF(handler);
+    }
 
-        // Written from Python and read from driver log threads without the GIL.
-        static std::atomic<_SoapySDR_pythonLogHandlerBase *> globalHandle;
-    };
+    PyGILState_Release(gil);
+}
 %}
 
-%{
-    std::atomic<_SoapySDR_pythonLogHandlerBase *> _SoapySDR_pythonLogHandlerBase::globalHandle{nullptr};
+%nothread _SoapySDR_setPythonLogHandler;
+%inline %{
+    // Called with the GIL held (see %nothread above).
+    void _SoapySDR_setPythonLogHandler(PyObject *handler)
+    {
+        if (handler == Py_None) handler = nullptr;
+        if (handler == nullptr) SoapySDR::registerLogHandler(nullptr);
+
+        Py_XINCREF(handler);
+        PyObject *previous = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(_SoapySDR_logHandlerMutex);
+            previous = _SoapySDR_logHandler;
+            _SoapySDR_logHandler = handler;
+        }
+
+        if (handler != nullptr) SoapySDR::registerLogHandler(&_SoapySDR_pythonLogTrampoline);
+
+        // Released outside the lock: the old handler's destructor may log.
+        Py_XDECREF(previous);
+    }
 %}
 
 %insert("python")
 %{
-_SoapySDR_globalLogHandlers = [None]
-
-class _SoapySDR_pythonLogHandler(_SoapySDR_pythonLogHandlerBase):
-    def __init__(self, handler):
-        self.handler = handler
-        getattr(_SoapySDR_pythonLogHandlerBase, '__init__')(self)
-
-    def handle(self, *args): self.handler(*args)
+import atexit
 
 def registerLogHandler(handler):
     """Register a new system log handler.
@@ -281,18 +286,21 @@ def registerLogHandler(handler):
 
     :param handler: is a callback function that's called each time an event is
     to be logged by the SoapySDR module.  It is passed the log level and the
-    the log message.  The callback shouldn't return anything, but may throw
-    exceptions which can be handled in turn in the Python client code.
+    the log message, and may be called from driver threads.  The callback
+    shouldn't return anything.  Exceptions it raises cannot propagate to a
+    caller; they are reported through sys.unraisablehook.
     Alternately, setting handler to None restores the default.
 
     :type handler: Callable[[int, str], None] or None
 
     :returns: None
     """
-    if handler is None:
-        _SoapySDR_globalLogHandlers[0] = None
-    else:
-        _SoapySDR_globalLogHandlers[0] = _SoapySDR_pythonLogHandler(handler)
+    if handler is not None and not callable(handler):
+        raise TypeError("log handler must be callable or None")
+    _SoapySDR_setPythonLogHandler(handler)
+
+# Driver threads may still log while the interpreter shuts down.
+atexit.register(_SoapySDR_setPythonLogHandler, None)
 %}
 
 ////////////////////////////////////////////////////////////////////////
@@ -312,6 +320,72 @@ def registerLogHandler(handler):
 
 // Rename one shadowed overloaded method
 %rename(make_listStrArgs) SoapySDR::Device::make(const std::vector<std::string> &);
+
+// Replaced by a Python unmake that also detaches the handle from its proxy.
+%ignore SoapySDR::Device::unmake;
+
+// A closed device's proxy holds a null pointer; refuse to call through it.
+%typemap(check) SoapySDR::Device *self, const SoapySDR::Device *self
+{
+    if ($1 == nullptr) SWIG_exception_fail(SWIG_ValueError, "SoapySDR.Device is closed");
+}
+
+%{
+#include <mutex>
+
+static std::mutex _SoapySDR_deviceHandleMutex;
+%}
+
+// Called with the GIL held (see %nothread) so that refcounts and proxies can be touched.
+%nothread _SoapySDR_unmakeDevices;
+%inline %{
+    // Detach each proxy's device pointer and unmake the devices.
+    // Proxies already detached are skipped, so a device is unmade at most once per proxy.
+    // Returns false, unmaking nothing, if any item is not a SoapySDR.Device.
+    bool _SoapySDR_unmakeDevices(PyObject *proxies)
+    {
+        PyObject *seq = PySequence_Fast(proxies, "expected a sequence of SoapySDR.Device");
+        if (seq == nullptr)
+        {
+            PyErr_Clear();
+            return false;
+        }
+
+        std::vector<SoapySDR::Device *> devices;
+        std::vector<SwigPyObject *> handles;
+        const Py_ssize_t size = PySequence_Fast_GET_SIZE(seq);
+        for (Py_ssize_t i = 0; i < size; i++)
+        {
+            PyObject *proxy = PySequence_Fast_GET_ITEM(seq, i);
+            void *ptr = nullptr;
+            SwigPyObject *handle = SWIG_Python_GetSwigThis(proxy);
+            if (handle == nullptr || !SWIG_IsOK(SWIG_ConvertPtr(proxy, &ptr, SWIGTYPE_p_SoapySDR__Device, 0)))
+            {
+                Py_DECREF(seq);
+                return false;
+            }
+            handles.push_back(handle);
+        }
+        Py_DECREF(seq);
+
+        {
+            std::lock_guard<std::mutex> lock(_SoapySDR_deviceHandleMutex);
+            for (auto *handle : handles)
+            {
+                if (handle->ptr != nullptr) devices.push_back(static_cast<SoapySDR::Device *>(handle->ptr));
+                handle->ptr = nullptr;
+            }
+        }
+
+        std::exception_ptr error;
+        Py_BEGIN_ALLOW_THREADS
+        try {SoapySDR::Device::unmake(devices);}
+        catch (...) {error = std::current_exception();}
+        Py_END_ALLOW_THREADS
+        if (error) std::rethrow_exception(error);
+        return true;
+    }
+%}
 
 // These are being replaced later.
 %ignore SoapySDR::Device::getNativeStreamFormat;
@@ -422,19 +496,28 @@ def extractBuffPointer(buff):
 
     %insert("python")
     %{
-        #manually unmake and flag for future calls and the deleter
+        @staticmethod
+        def unmake(device):
+            r"""
+            Unmake or release a device object handle, or a list/tuple of them.
+            The device object is closed afterwards; calling unmake or close again does nothing.
+            :type device: SoapySDR.Device or list/tuple of SoapySDR.Device
+            """
+            devices = device if isinstance(device, (list, tuple)) else (device,)
+            if not _SoapySDR_unmakeDevices(devices):
+                raise TypeError("expected SoapySDR.Device or a list/tuple of them")
+
         def close(self):
-            try: getattr(self, '__closed__')
-            except AttributeError: Device.unmake(self)
-            setattr(self, '__closed__', True)
+            r"""Release this device handle. Safe to call more than once."""
+            Device.unmake(self)
 
         def __del__(self): self.close()
 
         def __str__(self):
-            return "%s:%s"%(self.getDriverKey(), self.getHardwareKey())
+            try: return "%s:%s"%(self.getDriverKey(), self.getHardwareKey())
+            except ValueError: return "closed SoapySDR.Device"
 
-        def __repr__(self):
-            return "%s:%s"%(self.getDriverKey(), self.getHardwareKey())
+        def __repr__(self): return self.__str__()
 
         def getNativeStreamFormat(self, direction, chan):
             r"""
