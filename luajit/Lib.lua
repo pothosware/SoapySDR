@@ -424,7 +424,7 @@ if not __internal.SoapySDR then
 
     __internal.SoapySDR = nil
 
-    function loadSoapySDR(name)
+    local function loadSoapySDR(name)
         __internal.SoapySDR = ffi.load(name, true)
     end
 
