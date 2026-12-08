@@ -38,7 +38,13 @@ std::string getEnvImpl(const char *name)
     delete [] buffer;
     return result;
     #else
+    // Ignore the environment in setuid and other privileged processes, so it cannot
+    // choose the plugins they load (secure_getenv is a glibc extension).
+    #ifdef __GLIBC__
+    const char *result = secure_getenv(name);
+    #else
     const char *result = getenv(name);
+    #endif
     if (result != NULL) return result;
     #endif
     return "";
@@ -78,10 +84,12 @@ std::string SoapySDR::getRootPath(void)
 /***********************************************************************
  * list modules API call
  **********************************************************************/
+static const char moduleSuffix[] = ".@MODULE_EXT@";
+
 static std::vector<std::string> searchModulePath(const std::string &path)
 {
     std::vector<std::string> modulePaths;
-    const std::string pattern = path + "*@MODULE_EXT@";
+    const std::string pattern = path + "*" + moduleSuffix;
 
 #ifdef _WIN32
     //http://stackoverflow.com/questions/612097/how-can-i-get-a-list-of-files-in-a-directory-using-c-or-c
@@ -168,8 +176,10 @@ std::vector<std::string> SoapySDR::listModules(void)
 
 std::vector<std::string> SoapySDR::listModules(const std::string &path)
 {
-    static const std::string suffix("@MODULE_EXT@");
-    if (path.rfind(suffix) == (path.size()-suffix.size())) return {path};
+    const size_t suffixSize = sizeof(moduleSuffix) - 1;
+    const bool isModuleFile = path.size() > suffixSize &&
+        path.compare(path.size() - suffixSize, suffixSize, moduleSuffix) == 0;
+    if (isModuleFile) return {path};
     return searchModulePath(path + "/"); //requires trailing slash
 }
 
