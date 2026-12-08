@@ -18,7 +18,7 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 
-static sig_atomic_t loopDone = false;
+static volatile sig_atomic_t loopDone = false;
 static void sigIntHandler(const int)
 {
     loopDone = true;
