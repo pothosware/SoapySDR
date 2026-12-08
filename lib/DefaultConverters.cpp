@@ -284,7 +284,7 @@ static void genericU16toS8(const void *srcBuff, void *dstBuff, const size_t numE
   auto *dst = (int8_t*)dstBuff;
   for (size_t i = 0; i < numElems*elemDepth; i++)
     {
-      dst[i] = SoapySDR::U16toS8(src[i] * scaler);
+      dst[i] = SoapySDR::S16toS8(SoapySDR::U16toS16(src[i]) * scaler);
     }
 }
 
@@ -600,7 +600,7 @@ static void genericCU16toCS8(const void *srcBuff, void *dstBuff, const size_t nu
   auto *dst = (int8_t*)dstBuff;
   for (size_t i = 0; i < numElems*elemDepth; i++)
     {
-      dst[i] = SoapySDR::U16toS8(src[i] * scaler);
+      dst[i] = SoapySDR::S16toS8(SoapySDR::U16toS16(src[i]) * scaler);
     }
 }
 
