@@ -137,7 +137,10 @@ int SoapySDRRateTest(
         std::vector<size_t> channels;
         for (const auto &pair : SoapySDR::KwargsFromString(channelStr))
         {
-            channels.push_back(std::stoi(pair.first));
+            size_t parsed(0);
+            const int chan = std::stoi(pair.first, &parsed);
+            if (parsed != pair.first.size() || chan < 0) throw std::invalid_argument("invalid channel: " + pair.first);
+            channels.push_back(size_t(chan));
         }
         if (channels.empty()) channels.push_back(0);
 
@@ -151,6 +154,7 @@ int SoapySDRRateTest(
         double fullScale(0.0);
         const auto format = formatStr.empty() ? device->getNativeStreamFormat(direction, channels.front(), fullScale) : formatStr;
         const size_t elemSize = SoapySDR::formatToSize(format);
+        if (elemSize == 0) throw std::invalid_argument("unknown stream format: " + format);
         auto stream = device->setupStream(direction, format, channels);
 
         //run the rate test one setup is complete
