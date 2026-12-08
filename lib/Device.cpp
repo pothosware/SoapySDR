@@ -804,7 +804,7 @@ void SoapySDR::Device::writeGPIO(const std::string &bank, const unsigned value, 
 {
     //read, modify, write
     unsigned readback = this->readGPIO(bank);
-    unsigned newValue = value | (readback & (~mask));
+    unsigned newValue = (value & mask) | (readback & (~mask));
     this->writeGPIO(bank, newValue);
 }
 
@@ -822,7 +822,7 @@ void SoapySDR::Device::writeGPIODir(const std::string &bank, const unsigned dir,
 {
     //read, modify, write
     unsigned readback = this->readGPIODir(bank);
-    unsigned newValue = dir | (readback & (~mask));
+    unsigned newValue = (dir & mask) | (readback & (~mask));
     this->writeGPIODir(bank, newValue);
 }
 
