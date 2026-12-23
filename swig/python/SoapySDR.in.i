@@ -313,6 +313,10 @@ def registerLogHandler(handler):
 // Rename one shadowed overloaded method
 %rename(make_listStrArgs) SoapySDR::Device::make(const std::vector<std::string> &);
 
+// Wrapped in Python to track each stream's buffer layout.
+%rename(__setupStream) SoapySDR::Device::setupStream;
+%rename(__closeStream) SoapySDR::Device::closeStream;
+
 // These are being replaced later.
 %ignore SoapySDR::Device::getNativeStreamFormat;
 %ignore SoapySDR::Device::readStream;
@@ -370,6 +374,45 @@ def extractBuffPointer(buff):
     if hasattr(buff, '__long__'): return long(buff)
     if hasattr(buff, '__int__'): return int(buff)
     raise Exception("Unrecognized data format: " + str(type(buff)))
+
+import numbers
+
+# Stream pointer -> (bytes per element, number of channels), filled by setupStream.
+_SoapySDR_streamLayouts = dict()
+
+def _streamBuffPointers(stream, buffs, numElems, writable):
+    """
+    Validate stream buffers against the stream's layout and return their addresses.
+
+    Buffers exposing the buffer protocol must be C-contiguous, writable when the
+    driver writes into them, and hold at least numElems elements. Integer
+    addresses are passed through unchecked for callers managing raw memory.
+
+    Returns (pointers, views); keep views alive until the stream call returns so
+    that the buffers cannot be resized or freed while the driver uses them.
+    """
+    layout = _SoapySDR_streamLayouts.get(int(stream))
+    if layout is None:
+        raise ValueError("Unknown stream: use a stream returned by setupStream() that is still open")
+    elemSize, numChans = layout
+    buffs = list(buffs)
+    if len(buffs) != numChans:
+        raise ValueError("Stream has %d channel(s) but %d buffer(s) were given" % (numChans, len(buffs)))
+    ptrs, views = list(), list()
+    for buff in buffs:
+        if isinstance(buff, numbers.Integral):
+            ptrs.append(buff)
+            continue
+        view = memoryview(buff)
+        if not view.c_contiguous:
+            raise ValueError("Stream buffers must be C-contiguous")
+        if writable and view.readonly:
+            raise ValueError("Receive buffers must be writable")
+        if view.nbytes < numElems * elemSize:
+            raise ValueError("Buffer holds %d bytes but %d elements of %d bytes were requested" % (view.nbytes, numElems, elemSize))
+        views.append(view)
+        ptrs.append(extractBuffPointer(buff))
+    return ptrs, views
 %}
 
 %extend SoapySDR::Device
@@ -399,7 +442,7 @@ def extractBuffPointer(buff):
         sr.flags = flags;
         std::vector<void *> ptrs(buffs.size());
         for (size_t i = 0; i < buffs.size(); i++) ptrs[i] = (void *)buffs[i];
-        sr.ret = self->readStream(stream, (&ptrs[0]), numElems, sr.flags, sr.timeNs, timeoutUs);
+        sr.ret = self->readStream(stream, ptrs.data(), numElems, sr.flags, sr.timeNs, timeoutUs);
         return sr;
     }
 
@@ -409,7 +452,7 @@ def extractBuffPointer(buff):
         sr.flags = flags;
         std::vector<const void *> ptrs(buffs.size());
         for (size_t i = 0; i < buffs.size(); i++) ptrs[i] = (const void *)buffs[i];
-        sr.ret = self->writeStream(stream, (&ptrs[0]), numElems, sr.flags, timeNs, timeoutUs);
+        sr.ret = self->writeStream(stream, ptrs.data(), numElems, sr.flags, timeNs, timeoutUs);
         return sr;
     }
 
@@ -429,6 +472,19 @@ def extractBuffPointer(buff):
             setattr(self, '__closed__', True)
 
         def __del__(self): self.close()
+
+        def setupStream(self, *args):
+            stream = self.__setupStream(*args)
+            if stream is not None:
+                channels = args[2] if len(args) > 2 else []
+                _SoapySDR_streamLayouts[int(stream)] = (formatToSize(args[1]), max(len(channels), 1))
+            return stream
+        setupStream.__doc__ = __setupStream.__doc__
+
+        def closeStream(self, stream):
+            _SoapySDR_streamLayouts.pop(int(stream), None)
+            return self.__closeStream(stream)
+        closeStream.__doc__ = __closeStream.__doc__
 
         def __str__(self):
             return "%s:%s"%(self.getDriverKey(), self.getHardwareKey())
@@ -462,8 +518,10 @@ def extractBuffPointer(buff):
             :rtype: SoapySDR.StreamResult
             :returns the number of elements read per buffer, plus metadata
             """
-            ptrs = [extractBuffPointer(b) for b in buffs]
-            return self.__readStream(stream, ptrs, numElems, flags, timeoutUs)
+            ptrs, views = _streamBuffPointers(stream, buffs, numElems, writable=True)
+            ret = self.__readStream(stream, ptrs, numElems, flags, timeoutUs)
+            del views
+            return ret
 
         def writeStream(self, stream, buffs, numElems, flags = 0, timeNs = 0, timeoutUs = 100000):
             r"""
@@ -481,8 +539,10 @@ def extractBuffPointer(buff):
             :rtype: SoapySDR.StreamResult
             :returns the number of elements written per buffer, plus metadata
             """
-            ptrs = [extractBuffPointer(b) for b in buffs]
-            return self.__writeStream(stream, ptrs, numElems, flags, timeNs, timeoutUs)
+            ptrs, views = _streamBuffPointers(stream, buffs, numElems, writable=False)
+            ret = self.__writeStream(stream, ptrs, numElems, flags, timeNs, timeoutUs)
+            del views
+            return ret
 
         def readStreamStatus(self, stream, timeoutUs = 100000):
             r"""
