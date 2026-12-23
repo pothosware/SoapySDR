@@ -30,7 +30,7 @@ local function processDeviceSetting(settingRet, settingName, allSettingInfo)
 
     for i=1,#allSettingInfo do
         local settingInfo = allSettingInfo[i]
-        if settingInfo["name"] == settingName then
+        if settingInfo["key"] == settingName then
             nativeSetting = Utility.stringToSoapySetting(settingStr, settingInfo["argType"])
             break
         end
