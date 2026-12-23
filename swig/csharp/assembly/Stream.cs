@@ -157,6 +157,12 @@ namespace Pothosware.SoapySDR
 
         protected void ValidateSpan<T>(Span<T> span) where T : unmanaged => ValidateSpan((ReadOnlySpan<T>)span);
 
+        /// <summary>
+        /// Convert an interleaved complex buffer length, counted in primitive values,
+        /// into the number of complex elements the stream API expects.
+        /// </summary>
+        protected static uint ComplexElemCount(int interleavedLength) => (uint)(interleavedLength / 2);
+
         protected void ValidateMemory<T>(ReadOnlyMemory<T>[] mems) where T : unmanaged
         {
             var numChannels = _streamHandle.GetChannels().Length;

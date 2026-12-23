@@ -82,7 +82,7 @@ namespace Pothosware.SoapySDR
                 var deviceOutput = _device.WriteStreamInternal(
                     _streamHandle,
                     memsAsSizes,
-                    (uint)memory[0].Length,
+                    ComplexElemCount(memory[0].Length),
                     flags,
                     timeNs,
                     timeoutUs);
@@ -116,7 +116,7 @@ namespace Pothosware.SoapySDR
 
             fixed(T* data = &MemoryMarshal.GetReference(span))
             {
-                return Write((IntPtr)data, (uint)span.Length, flags, timeNs, timeoutUs, out result);
+                return Write((IntPtr)data, ComplexElemCount(span.Length), flags, timeNs, timeoutUs, out result);
             }
         }
 
